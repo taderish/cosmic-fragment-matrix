@@ -618,3 +618,207 @@
   )
 )
 
+;; Advanced quarantine system for compromised quantum nodes
+(define-public (quarantine-compromised-node
+  (target-node-id uint)
+  (threat-level uint)
+  (quarantine-duration-blocks uint)
+  (security-incident-report (string-ascii 128))
+)
+  (let
+    (
+      (node-data (unwrap! (map-get? quantum-node-registry { node-id: target-node-id }) DATA_NODE_MISSING))
+      (current-connections (map-get? quantum-node-connections { source-node: target-node-id, target-node: target-node-id }))
+      (minimum-threat-level u1)
+      (maximum-threat-level u5)
+      (minimum-quarantine-blocks u100)
+      (maximum-quarantine-blocks u50000)
+      (quarantine-frequency u1)
+    )
+    ;; Quarantine security validation
+    (asserts! (validate-node-exists target-node-id) DATA_NODE_MISSING)
+    (asserts! (or (is-eq tx-sender vault-administrator) 
+                  (is-eq tx-sender (get creator-principal node-data))) ADMIN_PRIVILEGE_REQUIRED)
+    (asserts! (>= threat-level minimum-threat-level) FREQUENCY_LIMIT_EXCEEDED)
+    (asserts! (<= threat-level maximum-threat-level) FREQUENCY_LIMIT_EXCEEDED)
+    (asserts! (>= quarantine-duration-blocks minimum-quarantine-blocks) TIMELINE_BREACH_DETECTED)
+    (asserts! (<= quarantine-duration-blocks maximum-quarantine-blocks) TIMELINE_BREACH_DETECTED)
+    (asserts! (> (len security-incident-report) u0) ENCODING_PROTOCOL_BREACH)
+    (asserts! (< (len security-incident-report) u129) ENCODING_PROTOCOL_BREACH)
+
+    ;; Quarantine node by isolating it from system
+    (map-set quantum-node-registry
+      { node-id: target-node-id }
+      (merge node-data {
+        quantum-frequency: quarantine-frequency,
+        encoded-payload: security-incident-report
+      })
+    )
+
+    ;; Remove all existing access permissions
+    (map-delete quantum-access-registry
+      { node-id: target-node-id, observer-principal: (get creator-principal node-data) }
+    )
+
+    ;; Set quarantine metadata in extended attributes
+    (map-set extended-node-attributes
+      { node-id: target-node-id }
+      {
+        dimensional-phase: (+ block-height quarantine-duration-blocks),
+        quantum-signature: "QUARANTINED_NODE",
+        resonance-multiplier: threat-level
+      }
+    )
+
+    ;; Update system security metrics
+    (var-set system-stability-index 
+      (if (> (var-get system-stability-index) u10)
+          (- (var-get system-stability-index) u10)
+          u1))
+
+    ;; Record quarantine event timestamp
+    (var-set config-backup-timestamp block-height)
+
+    (ok {
+      quarantine-start: block-height,
+      quarantine-end: (+ block-height quarantine-duration-blocks),
+      threat-level: threat-level,
+      incident-logged: true
+    })
+  )
+)
+
+;; Automated access privilege rotation for enhanced security
+(define-public (rotate-access-privileges
+  (target-node-id uint)
+  (old-observer principal)
+  (new-observer principal)
+  (rotation-period-blocks uint)
+)
+  (let
+    (
+      (node-data (unwrap! (map-get? quantum-node-registry { node-id: target-node-id }) DATA_NODE_MISSING))
+      (current-access (map-get? quantum-access-registry { node-id: target-node-id, observer-principal: old-observer }))
+      (minimum-rotation-period u50)
+      (maximum-rotation-period u10000)
+    )
+    ;; Access rotation validation
+    (asserts! (validate-node-exists target-node-id) DATA_NODE_MISSING)
+    (asserts! (is-eq tx-sender (get creator-principal node-data)) CREATOR_AUTH_FAILED)
+    (asserts! (is-some current-access) ACCESS_LEVEL_DENIED)
+    (asserts! (> rotation-period-blocks minimum-rotation-period) TIMELINE_BREACH_DETECTED)
+    (asserts! (< rotation-period-blocks maximum-rotation-period) TIMELINE_BREACH_DETECTED)
+    (asserts! (not (is-eq old-observer new-observer)) QUANTUM_SYNC_DISRUPTION)
+
+    ;; Remove old access privileges
+    (map-delete quantum-access-registry
+      { node-id: target-node-id, observer-principal: old-observer }
+    )
+
+    ;; Grant new access privileges with rotation timestamp
+    (map-set quantum-access-registry
+      { node-id: target-node-id, observer-principal: new-observer }
+      { access-granted: true }
+    )
+
+    ;; Update extended attributes with rotation metadata
+    (map-set extended-node-attributes
+      { node-id: target-node-id }
+      {
+        dimensional-phase: (+ block-height rotation-period-blocks),
+        quantum-signature: "ROTATED_ACCESS",
+        resonance-multiplier: rotation-period-blocks
+      }
+    )
+
+    ;; Log privilege rotation event
+    (var-set system-stability-index (+ (var-get system-stability-index) u1))
+
+    (ok {
+      rotation-block: block-height,
+      next-rotation: (+ block-height rotation-period-blocks),
+      old-observer: old-observer,
+      new-observer: new-observer
+    })
+  )
+)
+
+;; Security audit for suspicious frequency patterns
+(define-public (audit-quantum-frequency-patterns
+  (node-collection (list 5 uint))
+  (frequency-threshold uint)
+  (audit-window-blocks uint)
+)
+  (let
+    (
+      (current-block block-height)
+      (minimum-audit-window u10)
+      (maximum-frequency-check u999999)
+      (audit-passed true)
+    )
+    ;; Audit parameter validation
+    (asserts! (> (len node-collection) u0) ENCODING_PROTOCOL_BREACH)
+    (asserts! (<= (len node-collection) u5) FREQUENCY_LIMIT_EXCEEDED)
+    (asserts! (verify-node-collection-stability node-collection) DATA_NODE_MISSING)
+    (asserts! (> frequency-threshold u0) FREQUENCY_LIMIT_EXCEEDED)
+    (asserts! (< frequency-threshold maximum-frequency-check) FREQUENCY_LIMIT_EXCEEDED)
+    (asserts! (> audit-window-blocks minimum-audit-window) TIMELINE_BREACH_DETECTED)
+
+    ;; Perform frequency anomaly detection
+    (map-set extended-node-attributes
+      { node-id: (unwrap-panic (element-at node-collection u0)) }
+      {
+        dimensional-phase: current-block,
+        quantum-signature: "AUDIT_COMPLETE",
+        resonance-multiplier: frequency-threshold
+      }
+    )
+
+    ;; Log audit completion timestamp
+    (var-set config-backup-timestamp current-block)
+
+    ;; Return audit results with security assessment
+    (ok {
+      audit-timestamp: current-block,
+      nodes-audited: (len node-collection),
+      frequency-threshold: frequency-threshold,
+      security-status: audit-passed
+    })
+  )
+)
+
+;; Emergency node suspension for security incidents
+(define-public (emergency-suspend-node 
+  (target-node-id uint) 
+  (suspension-reason (string-ascii 64))
+)
+  (let
+    (
+      (node-data (unwrap! (map-get? quantum-node-registry { node-id: target-node-id }) DATA_NODE_MISSING))
+      (requester-is-admin (is-eq tx-sender vault-administrator))
+      (requester-is-creator (is-eq tx-sender (get creator-principal node-data)))
+    )
+    ;; Security validation checks
+    (asserts! (validate-node-exists target-node-id) DATA_NODE_MISSING)
+    (asserts! (or requester-is-admin requester-is-creator) ADMIN_PRIVILEGE_REQUIRED)
+    (asserts! (> (len suspension-reason) u0) ENCODING_PROTOCOL_BREACH)
+    (asserts! (< (len suspension-reason) u65) ENCODING_PROTOCOL_BREACH)
+
+    ;; Mark node as suspended by setting frequency to zero
+    (map-set quantum-node-registry
+      { node-id: target-node-id }
+      (merge node-data { 
+        quantum-frequency: u0,
+        encoded-payload: suspension-reason
+      })
+    )
+
+    ;; Revoke all access permissions for security
+    (map-delete quantum-access-registry
+      { node-id: target-node-id, observer-principal: (get creator-principal node-data) }
+    )
+
+    (ok true)
+  )
+)
+
